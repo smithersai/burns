@@ -5,7 +5,6 @@ import { REPOSITORY_ROOT } from "@/config/paths"
 
 const WORKSPACE_SMITHERS_DIRECTORY = ".smithers"
 const WORKSPACE_WORKFLOWS_DIRECTORY = "workflows"
-const WORKSPACE_STATE_DIRECTORY = "state"
 const MANAGED_SMITHERS_DB_BASENAME = "smithers.db"
 
 function hasFilesystemEntry(targetPath: string) {
@@ -47,13 +46,21 @@ function migrateLegacyDirectory(workspacePath: string, relativeSourcePath: strin
   )
 }
 
-function migrateLegacySmithersDatabaseFiles(workspacePath: string) {
-  const stateDirectoryPath = getWorkspaceSmithersStateDirectory(workspacePath)
-
+function migrateManagedSmithersDatabaseFiles(workspacePath: string) {
   for (const suffix of ["", "-shm", "-wal"]) {
+    const destinationPath = path.join(workspacePath, `${MANAGED_SMITHERS_DB_BASENAME}${suffix}`)
+
     moveIfPresent(
-      path.join(workspacePath, `${MANAGED_SMITHERS_DB_BASENAME}${suffix}`),
-      path.join(stateDirectoryPath, `${MANAGED_SMITHERS_DB_BASENAME}${suffix}`)
+      path.join(workspacePath, ".mr-burns", "state", `${MANAGED_SMITHERS_DB_BASENAME}${suffix}`),
+      destinationPath
+    )
+    moveIfPresent(
+      path.join(workspacePath, ".burns", "state", `${MANAGED_SMITHERS_DB_BASENAME}${suffix}`),
+      destinationPath
+    )
+    moveIfPresent(
+      path.join(getWorkspaceSmithersRoot(workspacePath), "state", `${MANAGED_SMITHERS_DB_BASENAME}${suffix}`),
+      destinationPath
     )
   }
 }
@@ -67,11 +74,11 @@ export function getWorkspaceWorkflowRootPath(workspacePath: string) {
 }
 
 export function getWorkspaceSmithersStateDirectory(workspacePath: string) {
-  return path.join(getWorkspaceSmithersRoot(workspacePath), WORKSPACE_STATE_DIRECTORY)
+  return path.join(getWorkspaceSmithersRoot(workspacePath), "state")
 }
 
 export function getManagedSmithersDbPath(workspacePath: string) {
-  return path.join(getWorkspaceSmithersStateDirectory(workspacePath), MANAGED_SMITHERS_DB_BASENAME)
+  return path.join(workspacePath, MANAGED_SMITHERS_DB_BASENAME)
 }
 
 export function ensureWorkspaceSmithersLayout(workspacePath: string) {
@@ -79,7 +86,7 @@ export function ensureWorkspaceSmithersLayout(workspacePath: string) {
   migrateLegacyDirectory(workspacePath, ".burns/workflows", ".smithers/workflows")
   migrateLegacyDirectory(workspacePath, ".mr-burns/state", ".smithers/state")
   migrateLegacyDirectory(workspacePath, ".burns/state", ".smithers/state")
-  migrateLegacySmithersDatabaseFiles(workspacePath)
+  migrateManagedSmithersDatabaseFiles(workspacePath)
 
   const workflowRoot = getWorkspaceWorkflowRootPath(workspacePath)
   mkdirSync(workflowRoot, { recursive: true })

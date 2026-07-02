@@ -5,6 +5,7 @@ import {
   FolderPlusIcon,
   InboxIcon,
   LayoutDashboardIcon,
+  NetworkIcon,
   PlayIcon,
   Settings2Icon,
   SettingsIcon,
@@ -188,6 +189,11 @@ function getWorkspaceNavItems(workspaceId: string): SidebarItem[] {
       label: "Runs",
       to: `/w/${workspaceId}/runs`,
       icon: PlayIcon,
+    },
+    {
+      label: "Smithers",
+      to: `/w/${workspaceId}/smithers`,
+      icon: NetworkIcon,
     },
     {
       label: "Settings",

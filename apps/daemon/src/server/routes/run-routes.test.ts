@@ -178,8 +178,8 @@ describe("run routes", () => {
 
     globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
       const url = String(input)
-      expect(url).toContain("/v1/runs")
-      expect(init?.method ?? "GET").toBe("GET")
+      expect(url).toContain("/v1/rpc/listRuns")
+      expect(init?.method ?? "GET").toBe("POST")
 
       return Response.json({
         runs: [
@@ -223,7 +223,7 @@ describe("run routes", () => {
     ])
   })
 
-  it("forwards start-run requests to Smithers with workflow path metadata", async () => {
+  it("forwards start-run requests to Smithers with Gateway workflow metadata", async () => {
     const app = createApp()
     const workspaceId = seedWorkspace()
     writeWorkflowFile(workspaceId, "issue-to-pr", "tsx")
@@ -277,13 +277,11 @@ describe("run routes", () => {
       input: {
         task: "sample",
       },
-      metadata: {
-        workspaceId,
-        workflowId: "issue-to-pr",
+      options: {
+        allowNetwork: false,
+        maxConcurrency: 4,
       },
-    })
-    expect(capturedBodies[0]).toMatchObject({
-      workflowPath: expect.stringContaining(`/${workspaceId}/.smithers/workflows/issue-to-pr/workflow.tsx`),
+      workflow: "issue-to-pr",
     })
   })
 
@@ -330,11 +328,16 @@ describe("run routes", () => {
     expect(response.status).toBe(201)
     expect(capturedBodies).toHaveLength(1)
     expect(capturedBodies[0]).toMatchObject({
-      workflowPath: expect.stringContaining(`/${workspaceId}/.smithers/workflows/issue-to-pr/workflow.ts`),
+      workflow: "issue-to-pr",
+      input: {},
+      options: {
+        allowNetwork: false,
+        maxConcurrency: 4,
+      },
     })
   })
 
-  it("forwards resume-run requests to Smithers with resolved workflow path", async () => {
+  it("forwards resume-run requests to Smithers through Gateway", async () => {
     const app = createApp()
     const workspaceId = seedWorkspace()
     writeWorkflowFile(workspaceId, "issue-to-pr", "ts")
@@ -343,7 +346,7 @@ describe("run routes", () => {
     globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
       const url = String(input)
 
-      if (url.includes("/v1/runs/run-7/resume")) {
+      if (url.endsWith("/v1/rpc/resumeRun")) {
         if (typeof init?.body === "string") {
           capturedBodies.push(JSON.parse(init.body))
         }
@@ -363,7 +366,7 @@ describe("run routes", () => {
         })
       }
 
-      if (url.includes("/v1/runs/run-7")) {
+      if (url.endsWith("/v1/rpc/getRun")) {
         return Response.json({
           run: {
             id: "run-7",
@@ -397,10 +400,10 @@ describe("run routes", () => {
     expect(response.status).toBe(200)
     expect(capturedBodies).toHaveLength(1)
     expect(capturedBodies[0]).toMatchObject({
-      input: {
-        continue: true,
+      runId: "run-7",
+      options: {
+        force: true,
       },
-      workflowPath: expect.stringContaining(`/${workspaceId}/.smithers/workflows/issue-to-pr/workflow.ts`),
     })
   })
 
@@ -422,7 +425,7 @@ describe("run routes", () => {
         ])
       }
 
-      if (url.endsWith("/v1/runs") && method === "POST") {
+      if (url.endsWith("/v1/rpc/launchRun") && method === "POST") {
         return Response.json({
           run: {
             id: "run-bg",
@@ -534,7 +537,7 @@ describe("run routes", () => {
       const url = String(input)
       const method = init?.method ?? "GET"
 
-      if (url.endsWith("/v1/runs") && method === "POST") {
+      if (url.endsWith("/v1/rpc/launchRun") && method === "POST") {
         return new Response(
           JSON.stringify({
             error: {
@@ -577,7 +580,7 @@ describe("run routes", () => {
       const url = String(input)
       const method = init?.method ?? "GET"
 
-      if (url.endsWith("/v1/runs") && method === "POST") {
+      if (url.endsWith("/v1/rpc/launchRun") && method === "POST") {
         return Response.json({
           run: {
             id: "run-repair-1",

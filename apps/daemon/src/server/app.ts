@@ -4,7 +4,13 @@ import { getLogger, type BurnsLogger } from "@/logging/logger"
 import { handleAgentRoutes } from "@/server/routes/agent-routes"
 import { handleApprovalRoutes } from "@/server/routes/approval-routes"
 import { handleDiagnosticsRoutes } from "@/server/routes/diagnostics-routes"
-import { DAEMON_HEALTH_PATH, handleHealthRequest } from "@/server/routes/health-routes"
+import {
+  DAEMON_HEALTH_PATH,
+  DAEMON_METRICS_PATH,
+  handleHealthRequest,
+  handleMetricsRequest,
+  recordDaemonHttpRequest,
+} from "@/server/routes/health-routes"
 import { handleRunRoutes } from "@/server/routes/run-routes"
 import { handleSettingsRoutes } from "@/server/routes/settings-routes"
 import { handleSystemRoutes } from "@/server/routes/system-routes"
@@ -59,7 +65,12 @@ export function createApp(options: CreateAppOptions = {}) {
           response = new Response(null, { status: 204 })
         } else {
           const routeResponse =
-            (pathname === DAEMON_HEALTH_PATH ? handleHealthRequest() : null) ??
+            (pathname === DAEMON_HEALTH_PATH && request.method === "GET"
+              ? handleHealthRequest()
+              : null) ??
+            (pathname === DAEMON_METRICS_PATH && request.method === "GET"
+              ? handleMetricsRequest()
+              : null) ??
             handleAgentRoutes(request, pathname) ??
             (await handleWorkspaceRoutes(request, pathname)) ??
             (await handleWorkflowRoutes(request, pathname)) ??
@@ -81,6 +92,12 @@ export function createApp(options: CreateAppOptions = {}) {
 
       const finalizedResponse = withCorsHeaders(response)
       const durationMs = Number((performance.now() - startedAt).toFixed(3))
+      recordDaemonHttpRequest({
+        method: request.method,
+        pathname,
+        statusCode: finalizedResponse.status,
+        durationMs,
+      })
       const completionFields = {
         event: "http.request.completed",
         statusCode: finalizedResponse.status,

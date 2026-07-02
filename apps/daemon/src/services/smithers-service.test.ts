@@ -9,6 +9,11 @@ import { REPOSITORY_ROOT } from "@/config/paths"
 import { deleteApprovalRowsByWorkspaceId, upsertApprovalRow } from "@/db/repositories/approval-repository"
 import { deleteWorkspaceRowById, insertWorkspaceRow } from "@/db/repositories/workspace-repository"
 import { getRun, listRuns, startRun } from "@/services/smithers-service"
+import {
+  getSmithersMetrics,
+  proxySmithersGatewayRpc,
+} from "@/services/smithers-service"
+import { clearSettingsForTests, updateSettings } from "@/services/settings-service"
 
 const originalFetch = globalThis.fetch
 const workspacePathsToDelete = new Set<string>()
@@ -45,6 +50,7 @@ function seedWorkspace(
 
 afterEach(() => {
   globalThis.fetch = originalFetch
+  clearSettingsForTests()
 
   for (const workspaceId of workspaceIdsToDelete) {
     deleteApprovalRowsByWorkspaceId(workspaceId)
@@ -163,7 +169,7 @@ export default smithers(() => (
 
     globalThis.fetch = (async (input: string | Request | URL, init?: RequestInit) => {
       requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
-      expect(String(input)).toBe("http://127.0.0.1:8123/v1/runs")
+      expect(String(input)).toBe("http://127.0.0.1:8123/v1/rpc/launchRun")
 
       return Response.json({
         run: {
@@ -187,14 +193,11 @@ export default smithers(() => (
     })
 
     expect(requestBody).toMatchObject({
-      workflowPath,
+      workflow: "smithers-review",
       input: { task: "hello" },
-      config: {
+      options: {
         maxConcurrency: 4,
-      },
-      metadata: {
-        workspaceId,
-        workflowId: "smithers-review",
+        allowNetwork: false,
       },
     })
     expect(run).toMatchObject({
@@ -351,5 +354,98 @@ export default smithers(() => (
         pending: 1,
       },
     })
+  })
+
+  it("fetches Smithers metrics with configured auth headers", async () => {
+    const workspacePath = createWorkspacePath()
+    const workspaceId = seedWorkspace(workspacePath, {
+      runtimeMode: "self-managed",
+      smithersBaseUrl: "http://127.0.0.1:8123",
+    })
+    updateSettings({
+      workspaceRoot: createWorkspacePath(),
+      defaultAgent: "Codex",
+      smithersBaseUrl: "http://127.0.0.1:8123",
+      allowNetwork: false,
+      maxConcurrency: 4,
+      maxBodyBytes: 1_048_576,
+      smithersManagedPerWorkspace: false,
+      smithersAuthMode: "x-smithers-key",
+      smithersAuthToken: "secret-token",
+      clearSmithersAuthToken: false,
+      rootDirPolicy: "workspace-root",
+      diagnosticsLogLevel: "info",
+      diagnosticsPrettyLogs: false,
+    })
+
+    const capturedRequests: Request[] = []
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      capturedRequests.push(request)
+      return new Response("smithers_runs_total 1\n", {
+        status: 200,
+        headers: { "content-type": "text/plain" },
+      })
+    }) as typeof fetch
+
+    await expect(getSmithersMetrics(workspaceId)).resolves.toBe("smithers_runs_total 1\n")
+    expect(capturedRequests[0]?.url).toBe("http://127.0.0.1:8123/metrics")
+    expect(capturedRequests[0]?.headers.get("accept")).toBe("text/plain")
+    expect(capturedRequests[0]?.headers.get("x-smithers-key")).toBe("secret-token")
+  })
+
+  it("surfaces Smithers metrics failures with the upstream status code", async () => {
+    const workspacePath = createWorkspacePath()
+    const workspaceId = seedWorkspace(workspacePath, {
+      runtimeMode: "self-managed",
+      smithersBaseUrl: "http://127.0.0.1:8123",
+    })
+
+    globalThis.fetch = (async () =>
+      new Response("unavailable", { status: 503 })) as unknown as typeof fetch
+
+    await expect(getSmithersMetrics(workspaceId)).rejects.toMatchObject({
+      status: 503,
+      message: "Smithers metrics request failed with HTTP 503",
+    })
+  })
+
+  it("proxies allowed Smithers Gateway methods and allows stream RPCs", async () => {
+    const workspacePath = createWorkspacePath()
+    const workspaceId = seedWorkspace(workspacePath, {
+      runtimeMode: "self-managed",
+      smithersBaseUrl: "http://127.0.0.1:8123",
+    })
+    const capturedRequests: Request[] = []
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      capturedRequests.push(request)
+      return Response.json({
+        ok: true,
+        payload: {
+          version: "v1",
+          tables: [],
+        },
+      })
+    }) as typeof fetch
+
+    await expect(proxySmithersGatewayRpc(workspaceId, "getSchemaSignature", {})).resolves.toEqual({
+      version: "v1",
+      tables: [],
+    })
+    expect(capturedRequests[0]?.url).toBe("http://127.0.0.1:8123/v1/rpc/getSchemaSignature")
+
+    await expect(proxySmithersGatewayRpc(workspaceId, "streamRunEvents", { runId: "run-1" }))
+      .resolves.toEqual({
+        version: "v1",
+        tables: [],
+      })
+
+    await expect(proxySmithersGatewayRpc(workspaceId, "streamDevTools", { runId: "run-1" }))
+      .resolves.toEqual({
+        version: "v1",
+        tables: [],
+      })
   })
 })

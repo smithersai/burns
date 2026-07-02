@@ -124,7 +124,22 @@ export class BurnsClient {
   }
 
   async getHealth() {
-    return this.request<{ ok: true; service: string }>("/api/health")
+    return this.request<{
+      ok: true
+      service: string
+      pid?: number
+      uptimeMs?: number
+      rssBytes?: number
+      heapUsedBytes?: number
+    }>("/api/health")
+  }
+
+  async getDaemonMetrics(): Promise<string> {
+    return await this.requestText("/api/metrics", {
+      headers: {
+        accept: "text/plain",
+      },
+    })
   }
 
   async listWorkspaces(): Promise<Workspace[]> {
@@ -168,6 +183,71 @@ export class BurnsClient {
   ): Promise<WorkspaceSmithersRuntimeConfig> {
     const data = await this.request<unknown>(`/api/workspaces/${workspaceId}/runtime-config`)
     return workspaceSmithersRuntimeConfigSchema.parse(data)
+  }
+
+  async getWorkspaceServerMetrics(workspaceId: string): Promise<string> {
+    return await this.requestText(`/api/workspaces/${workspaceId}/server/metrics`, {
+      headers: {
+        accept: "text/plain",
+      },
+    })
+  }
+
+  async callWorkspaceGatewayRpc<T = unknown>(
+    workspaceId: string,
+    method: string,
+    params: unknown = {}
+  ): Promise<T> {
+    return await this.request<T>(`/api/workspaces/${workspaceId}/gateway/rpc/${method}`, {
+      method: "POST",
+      body: JSON.stringify({ params }),
+    })
+  }
+
+  async getWorkspaceGatewayRunTree(
+    workspaceId: string,
+    runId: string,
+    frameNo?: number
+  ): Promise<unknown[]> {
+    const search = new URLSearchParams()
+    if (frameNo !== undefined) {
+      search.set("frameNo", String(frameNo))
+    }
+
+    const suffix = search.size > 0 ? `?${search.toString()}` : ""
+    return await this.request<unknown[]>(
+      `/api/workspaces/${workspaceId}/gateway/runs/${encodeURIComponent(runId)}/tree${suffix}`
+    )
+  }
+
+  async getWorkspaceGatewayNodeOutput(
+    workspaceId: string,
+    runId: string,
+    nodeId: string,
+    iteration?: number
+  ): Promise<unknown> {
+    return await this.getWorkspaceGatewayNodeArtifact(
+      workspaceId,
+      runId,
+      nodeId,
+      "output",
+      iteration
+    )
+  }
+
+  async getWorkspaceGatewayNodeDiff(
+    workspaceId: string,
+    runId: string,
+    nodeId: string,
+    iteration?: number
+  ): Promise<unknown> {
+    return await this.getWorkspaceGatewayNodeArtifact(
+      workspaceId,
+      runId,
+      nodeId,
+      "diff",
+      iteration
+    )
   }
 
   async startWorkspaceServer(workspaceId: string): Promise<WorkspaceServerStatus> {
@@ -628,6 +708,46 @@ export class BurnsClient {
     }
 
     return workflowResult
+  }
+
+  private async getWorkspaceGatewayNodeArtifact(
+    workspaceId: string,
+    runId: string,
+    nodeId: string,
+    artifact: "output" | "diff",
+    iteration?: number
+  ): Promise<unknown> {
+    const search = new URLSearchParams()
+    if (iteration !== undefined) {
+      search.set("iteration", String(iteration))
+    }
+
+    const suffix = search.size > 0 ? `?${search.toString()}` : ""
+    return await this.request<unknown>(
+      `/api/workspaces/${workspaceId}/gateway/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/${artifact}${suffix}`
+    )
+  }
+
+  private async requestText(pathname: string, init?: RequestInit): Promise<string> {
+    const response = await fetch(new URL(pathname, this.baseUrl), init)
+
+    if (!response.ok) {
+      let message = `Burns API request failed: ${response.status}`
+
+      try {
+        const errorBody = (await response.json()) as unknown
+        const parsedMessage = extractErrorMessage(errorBody)
+        if (parsedMessage) {
+          message = parsedMessage
+        }
+      } catch {
+        // Ignore invalid JSON error bodies.
+      }
+
+      throw new Error(message)
+    }
+
+    return await response.text()
   }
 
   private async request<T>(pathname: string, init?: RequestInit): Promise<T> {

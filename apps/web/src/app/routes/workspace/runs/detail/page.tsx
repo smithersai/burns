@@ -11,6 +11,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ApprovalDecisionCard } from "@/features/approvals/components/approval-decision-card"
 import { useApprovals } from "@/features/approvals/hooks/use-approvals"
 import { getRunApprovals } from "@/features/approvals/lib/approval-ui"
+import { SmithersRunScoresCard } from "@/features/gateway/components/smithers-run-scores-card"
+import { SmithersRunTreeCard } from "@/features/gateway/components/smithers-run-tree-card"
 import { useRun } from "@/features/runs/hooks/use-run"
 import { useRunEvents } from "@/features/runs/hooks/use-run-events"
 import { type NodeRunTimelineItem, buildNodeRunTimeline } from "@/features/runs/lib/run-timeline"
@@ -74,6 +76,29 @@ function formatRunStatus(status: string) {
     .split("-")
     .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
     .join(" ")
+}
+
+function isRunLiveStatus(status: string) {
+  return (
+    status === "running" ||
+    status === "waiting-approval" ||
+    status === "waiting-event" ||
+    status === "waiting-timer" ||
+    status === "recovering" ||
+    status === "continued"
+  )
+}
+
+function getRunBadgeVariant(status: string) {
+  if (status === "failed" || status === "cancelled") {
+    return "destructive"
+  }
+
+  if (status.startsWith("waiting-") || status === "recovering" || status === "continued") {
+    return "outline"
+  }
+
+  return "secondary"
 }
 
 function renderInlineCodeText(value: string): ReactNode[] {
@@ -329,9 +354,7 @@ export function WorkspaceRunDetailPage() {
   const { workspaceId } = useActiveWorkspace()
   const { data: run, isLoading, error } = useRun(workspaceId, runId)
   const { data: approvals = [] } = useApprovals(workspaceId)
-  const isTimelineStreaming = run
-    ? run.status === "running" || run.status === "waiting-approval"
-    : true
+  const isTimelineStreaming = run ? isRunLiveStatus(run.status) : true
   const runEventsQuery = useRunEvents(workspaceId, runId, {
     enableStream: isTimelineStreaming,
     refetchIntervalMs: isTimelineStreaming ? 5000 : false,
@@ -389,7 +412,7 @@ export function WorkspaceRunDetailPage() {
               <p className="text-sm text-destructive">{error.message}</p>
             ) : run ? (
               <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                <Badge variant={run.status === "failed" ? "destructive" : "secondary"}>
+                <Badge variant={getRunBadgeVariant(run.status)}>
                   {formatRunStatus(run.status)}
                 </Badge>
                 {pendingRunApprovals.length > 0 ? (
@@ -428,6 +451,11 @@ export function WorkspaceRunDetailPage() {
             </p>
           </div>
         ) : null}
+
+        <div className="grid shrink-0 gap-4 xl:grid-cols-2">
+          <SmithersRunScoresCard runId={runId} />
+          <SmithersRunTreeCard workspaceId={workspaceId} runId={runId} />
+        </div>
 
         {runEventsQuery.isLoading ? (
           <p className="text-sm text-muted-foreground">Loading events…</p>

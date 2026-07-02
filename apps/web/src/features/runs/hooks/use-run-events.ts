@@ -1,8 +1,11 @@
 import type { RunEvent } from "@burns/shared"
 
-import { useEffect } from "react"
+import { useEffect, useMemo } from "react"
+import { useLiveQuery } from "@tanstack/react-db"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { useWorkspaceGateway } from "@/features/gateway/context/workspace-gateway-context"
+import { mapGatewayRunEventToRunEvent } from "@/features/gateway/lib/gateway-mappers"
 import { burnsClient } from "@/lib/api/client"
 
 const RECONNECT_DELAY_BASE_MS = 500
@@ -97,17 +100,34 @@ type UseRunEventsOptions = {
 }
 
 export function useRunEvents(workspaceId?: string, runId?: string, options?: UseRunEventsOptions) {
+  const gateway = useWorkspaceGateway()
   const queryClient = useQueryClient()
   const queryKey = ["run-events", workspaceId, runId] as const
-  const enableStream = options?.enableStream ?? true
+  const enableStream = (options?.enableStream ?? true) && !gateway.enabled
   const refetchIntervalMs = options?.refetchIntervalMs ?? 5000
+  const gatewayMaxRows = 1024
+  const collection = gateway.enabled && runId ? gateway.collections?.runEvents(runId, gatewayMaxRows) : undefined
+  const live = useLiveQuery(
+    (query) => (collection ? query.from({ row: collection }) : undefined),
+    [collection]
+  )
 
   const query = useQuery({
     queryKey,
     queryFn: () => burnsClient.listRunEvents(workspaceId!, runId!),
-    enabled: Boolean(workspaceId && runId),
-    refetchInterval: refetchIntervalMs,
+    enabled: Boolean(workspaceId && runId && !gateway.enabled),
+    refetchInterval: gateway.enabled ? false : refetchIntervalMs,
   })
+
+  const gatewayEvents = useMemo(
+    () =>
+      runId
+        ? (live.data ?? [])
+            .map((row) => mapGatewayRunEventToRunEvent(row, runId))
+            .sort((left, right) => left.seq - right.seq)
+        : [],
+    [live.data, runId]
+  )
 
   useEffect(() => {
     if (!workspaceId || !runId || !enableStream) {
@@ -213,5 +233,21 @@ export function useRunEvents(workspaceId?: string, runId?: string, options?: Use
     }
   }, [enableStream, queryClient, runId, workspaceId])
 
-  return query
+  if (!gateway.enabled) {
+    return query
+  }
+
+  return {
+    ...query,
+    data: gatewayEvents,
+    isLoading: Boolean(runId) && !live.isReady && gatewayEvents.length === 0,
+    isPending: Boolean(runId) && !live.isReady && gatewayEvents.length === 0,
+    error: live.isError ? new Error("Failed to sync run events from Smithers Gateway.") : null,
+    refetch: async () => {
+      if (runId) {
+        await gateway.collections?.invalidate(["events"])
+      }
+      return await query.refetch()
+    },
+  }
 }

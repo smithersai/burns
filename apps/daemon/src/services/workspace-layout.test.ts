@@ -57,10 +57,10 @@ describe("workspace smithers layout", () => {
     expect(readFileSync(path.join(layout.workflowRoot, "issue-to-pr", "workflow.tsx"), "utf8")).toBe(
       "export default {}"
     )
-    expect(readFileSync(path.join(layout.stateRoot, "smithers.db"), "utf8")).toBe("db")
+    expect(readFileSync(layout.dbPath, "utf8")).toBe("db")
   })
 
-  it("moves legacy top-level smithers database files into .smithers/state", () => {
+  it("keeps current top-level smithers database files at the managed database path", () => {
     const workspacePath = createWorkspacePath()
 
     writeFileSync(path.join(workspacePath, "smithers.db"), "main", "utf8")

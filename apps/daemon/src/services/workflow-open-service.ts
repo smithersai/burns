@@ -16,6 +16,11 @@ type WorkflowOpenOptions = {
   runCommand?: CommandRunner
 }
 
+type CommandAttempt = {
+  command: string
+  result: CommandResult
+}
+
 function defaultRunCommand(command: string, args: string[]): CommandResult {
   const result = spawnSync(command, args, {
     stdio: "pipe",
@@ -101,7 +106,18 @@ function openTerminalCommands(directoryPath: string, platform: NodeJS.Platform) 
 }
 
 function assertDirectoryExists(directoryPath: string) {
-  const directoryInfo = statSync(directoryPath)
+  let directoryInfo: ReturnType<typeof statSync>
+  try {
+    directoryInfo = statSync(directoryPath)
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? error.code : null
+    if (code === "ENOENT") {
+      throw new HttpError(404, `Directory does not exist: ${directoryPath}`)
+    }
+
+    throw error
+  }
+
   if (!directoryInfo.isDirectory()) {
     throw new HttpError(400, `Path is not a directory: ${directoryPath}`)
   }
@@ -137,19 +153,22 @@ export function openWorkflowTerminal(
   assertDirectoryExists(workflowDirectoryPath)
 
   const commands = openTerminalCommands(workflowDirectoryPath, platform)
-  let lastError: CommandResult | null = null
+  let lastAttempt: CommandAttempt | null = null
 
   for (const { command, args } of commands) {
     const result = runCommand(command, args)
-    lastError = result
+    lastAttempt = { command, result }
     if (result.exitCode === 0) {
       return
     }
   }
 
-  if (lastError === null) {
+  if (lastAttempt === null) {
     throw new HttpError(500, "No terminal command available for this platform")
   }
 
-  throw new HttpError(500, toCommandError("open workflow terminal", commands[0]!.command, lastError))
+  throw new HttpError(
+    500,
+    toCommandError("open workflow terminal", lastAttempt.command, lastAttempt.result)
+  )
 }

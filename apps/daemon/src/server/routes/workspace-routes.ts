@@ -8,6 +8,13 @@ import {
   startWorkspaceSmithersServer,
   stopWorkspaceSmithersServer,
 } from "@/services/smithers-instance-service"
+import {
+  getSmithersMetrics,
+  getSmithersNodeDiff,
+  getSmithersNodeOutput,
+  getSmithersRunTree,
+  proxySmithersGatewayRpc,
+} from "@/services/smithers-service"
 import { getWorkspaceHealth } from "@/services/supervisor-service"
 import {
   createWorkspace,
@@ -21,6 +28,19 @@ import { HttpError, toErrorResponse } from "@/utils/http-error"
 
 type WorkspaceRouteOptions = {
   openWorkspaceFolder?: (directoryPath: string) => void
+}
+
+function parseOptionalNonNegativeInteger(value: string | null) {
+  if (value === null || value === "") {
+    return undefined
+  }
+
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new HttpError(400, "Expected a non-negative integer query parameter.")
+  }
+
+  return Math.floor(parsed)
 }
 
 export async function handleWorkspaceRoutes(
@@ -73,6 +93,63 @@ export async function handleWorkspaceRoutes(
     const workspaceRuntimeConfigMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/runtime-config$/)
     if (workspaceRuntimeConfigMatch && request.method === "GET") {
       return Response.json(getWorkspaceSmithersRuntimeConfig(workspaceRuntimeConfigMatch[1]))
+    }
+
+    const workspaceMetricsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/server\/metrics$/)
+    if (workspaceMetricsMatch && request.method === "GET") {
+      return new Response(await getSmithersMetrics(workspaceMetricsMatch[1]), {
+        headers: {
+          "cache-control": "no-store",
+          "content-type": "text/plain; version=0.0.4; charset=utf-8",
+        },
+      })
+    }
+
+    const workspaceGatewayRpcMatch = pathname.match(
+      /^\/api\/workspaces\/([^/]+)\/gateway\/rpc\/([A-Za-z0-9]+)$/
+    )
+    if (workspaceGatewayRpcMatch && request.method === "POST") {
+      const requestBody = (await request.json().catch(() => null)) as
+        | { params?: unknown }
+        | null
+      return Response.json(
+        await proxySmithersGatewayRpc(
+          workspaceGatewayRpcMatch[1],
+          workspaceGatewayRpcMatch[2],
+          requestBody?.params ?? {}
+        )
+      )
+    }
+
+    const workspaceGatewayRunTreeMatch = pathname.match(
+      /^\/api\/workspaces\/([^/]+)\/gateway\/runs\/([^/]+)\/tree$/
+    )
+    if (workspaceGatewayRunTreeMatch && request.method === "GET") {
+      const requestUrl = new URL(request.url)
+      return Response.json(
+        await getSmithersRunTree(
+          workspaceGatewayRunTreeMatch[1],
+          decodeURIComponent(workspaceGatewayRunTreeMatch[2]),
+          parseOptionalNonNegativeInteger(requestUrl.searchParams.get("frameNo"))
+        )
+      )
+    }
+
+    const workspaceGatewayNodeArtifactMatch = pathname.match(
+      /^\/api\/workspaces\/([^/]+)\/gateway\/runs\/([^/]+)\/nodes\/([^/]+)\/(output|diff)$/
+    )
+    if (workspaceGatewayNodeArtifactMatch && request.method === "GET") {
+      const requestUrl = new URL(request.url)
+      const workspaceId = workspaceGatewayNodeArtifactMatch[1]
+      const runId = decodeURIComponent(workspaceGatewayNodeArtifactMatch[2])
+      const nodeId = decodeURIComponent(workspaceGatewayNodeArtifactMatch[3])
+      const iteration = parseOptionalNonNegativeInteger(requestUrl.searchParams.get("iteration"))
+
+      return Response.json(
+        workspaceGatewayNodeArtifactMatch[4] === "output"
+          ? await getSmithersNodeOutput(workspaceId, runId, nodeId, iteration)
+          : await getSmithersNodeDiff(workspaceId, runId, nodeId, iteration)
+      )
     }
 
     const workspaceServerActionMatch = pathname.match(

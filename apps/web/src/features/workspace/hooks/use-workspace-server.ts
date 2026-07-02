@@ -11,6 +11,15 @@ export function useWorkspaceServerStatus(workspaceId?: string) {
   })
 }
 
+export function useWorkspaceServerMetrics(workspaceId?: string) {
+  return useQuery({
+    queryKey: ["workspace-server-metrics", workspaceId],
+    queryFn: () => burnsClient.getWorkspaceServerMetrics(workspaceId!),
+    enabled: Boolean(workspaceId),
+    refetchInterval: 30_000,
+  })
+}
+
 export function useWorkspaceServerActions(workspaceId?: string) {
   const queryClient = useQueryClient()
 

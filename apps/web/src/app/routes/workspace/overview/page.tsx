@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { SmithersGatewayOverviewCard } from "@/features/gateway/components/smithers-gateway-overview-card"
 import { useRuns } from "@/features/runs/hooks/use-runs"
 import { useStartRun } from "@/features/runs/hooks/use-start-run"
 import { formatTimestamp } from "@/features/workspace/lib/format"
@@ -29,6 +30,10 @@ const runFilterOptions: Array<{ value: RunFilter; label: string }> = [
   { value: "all", label: "All" },
   { value: "running", label: "Running" },
   { value: "waiting-approval", label: "Waiting approval" },
+  { value: "waiting-event", label: "Waiting event" },
+  { value: "waiting-timer", label: "Waiting timer" },
+  { value: "recovering", label: "Recovering" },
+  { value: "continued", label: "Continued" },
   { value: "finished", label: "Finished" },
   { value: "failed", label: "Failed" },
   { value: "cancelled", label: "Cancelled" },
@@ -39,7 +44,7 @@ function getStatusBadgeVariant(status: RunStatus) {
     return "destructive"
   }
 
-  if (status === "waiting-approval") {
+  if (status.startsWith("waiting-") || status === "recovering" || status === "continued") {
     return "outline"
   }
 
@@ -240,6 +245,8 @@ export function WorkspaceOverviewPage() {
               ) : null}
             </CardContent>
           </Card>
+
+          <SmithersGatewayOverviewCard workspaceId={workspaceId} />
 
           <Card className="min-h-0 flex-1 overflow-hidden">
             <CardHeader>

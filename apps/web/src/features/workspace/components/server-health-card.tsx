@@ -4,9 +4,10 @@ import type { Workspace } from "@burns/shared"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { useDaemonHealth } from "@/features/workspace/hooks/use-daemon-health"
+import { useDaemonHealth, useDaemonMetrics } from "@/features/workspace/hooks/use-daemon-health"
 import {
   useWorkspaceServerActions,
+  useWorkspaceServerMetrics,
   useWorkspaceServerStatus,
 } from "@/features/workspace/hooks/use-workspace-server"
 import { formatTimestamp } from "@/features/workspace/lib/format"
@@ -49,6 +50,30 @@ function getDaemonBadgeClassName(isOnline: boolean) {
     : "border-red-200 bg-red-50 text-red-700"
 }
 
+function formatBytes(value?: number) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return "—"
+  }
+
+  if (value < 1024 * 1024) {
+    return `${Math.round(value / 1024)} KB`
+  }
+
+  return `${Math.round(value / (1024 * 1024))} MB`
+}
+
+function formatDuration(value?: number) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return "—"
+  }
+
+  const totalSeconds = Math.floor(value / 1000)
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+
+  return `${minutes}m ${seconds}s`
+}
+
 type ServerHealthCardProps = {
   workspace: Workspace | null
   workspaceId?: string
@@ -80,7 +105,9 @@ export function ServerHealthCard({
 }: ServerHealthCardProps) {
   const resolvedWorkspaceId = workspaceId ?? workspace?.id
   const daemonHealth = useDaemonHealth()
+  const daemonMetrics = useDaemonMetrics()
   const workspaceServerStatus = useWorkspaceServerStatus(resolvedWorkspaceId)
+  const workspaceServerMetrics = useWorkspaceServerMetrics(resolvedWorkspaceId)
   const workspaceServerActions = useWorkspaceServerActions(resolvedWorkspaceId)
   const daemonOnline = Boolean(daemonHealth.data?.ok) && !daemonHealth.isError
   const serverStatus = workspaceServerStatus.data
@@ -148,6 +175,22 @@ export function ServerHealthCard({
             <span className="font-medium text-foreground">{formatTimestamp(serverStatus?.lastHeartbeatAt)}</span>
           </HealthListItem>
 
+          <HealthListItem label="Daemon resources">
+            <span className="font-medium text-foreground">
+              uptime {formatDuration(daemonHealth.data?.uptimeMs)} · heap {formatBytes(daemonHealth.data?.heapUsedBytes)} · rss {formatBytes(daemonHealth.data?.rssBytes)}
+            </span>
+          </HealthListItem>
+
+          <HealthListItem label="Daemon metrics">
+            <span className="font-medium text-foreground">
+              {daemonMetrics.isError
+                ? "unavailable"
+                : daemonMetrics.data
+                  ? `${daemonMetrics.data.split("\n").filter((line) => line && !line.startsWith("#")).length} samples`
+                  : "checking"}
+            </span>
+          </HealthListItem>
+
           <HealthListItem label="Restart / crash count">
             <span className="font-medium text-foreground">
               {(serverStatus?.restartCount ?? 0).toString()} / {(serverStatus?.crashCount ?? 0).toString()}
@@ -157,6 +200,16 @@ export function ServerHealthCard({
           <HealthListItem label="Smithers endpoint">
             <span className="block truncate font-medium text-foreground">
               {serverStatus?.baseUrl ?? workspace?.smithersBaseUrl ?? "workspace-managed"}
+            </span>
+          </HealthListItem>
+
+          <HealthListItem label="Smithers metrics">
+            <span className="font-medium text-foreground">
+              {workspaceServerMetrics.isError
+                ? "unavailable"
+                : workspaceServerMetrics.data
+                  ? `${workspaceServerMetrics.data.split("\n").filter((line) => line && !line.startsWith("#")).length} samples`
+                  : "checking"}
             </span>
           </HealthListItem>
 

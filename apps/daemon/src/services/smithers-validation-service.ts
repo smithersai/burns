@@ -28,7 +28,7 @@ function normalizeBaseUrl(rawValue: string) {
 
 export async function validateSmithersBaseUrl(rawBaseUrl: string): Promise<SmithersValidationResult> {
   const baseUrl = normalizeBaseUrl(rawBaseUrl)
-  const endpointUrl = new URL("/v1/runs?limit=1", baseUrl)
+  const endpointUrl = new URL("/health", baseUrl)
 
   try {
     const response = await fetch(endpointUrl, {

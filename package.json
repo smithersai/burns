@@ -2,11 +2,18 @@
   "name": "burns",
   "private": true,
   "version": "0.1.0",
-  "packageManager": "bun@1.2.19",
+  "packageManager": "bun@1.3.14",
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "../smithers/packages/*",
+    "../smithers/apps/cli",
+    "../smithers/apps/observability"
   ],
+  "devDependencies": {
+    "bun-types": "1.3.14",
+    "typescript": "6.0.3"
+  },
   "scripts": {
     "dev:web": "cd apps/web && bun run dev",
     "dev:daemon": "cd apps/daemon && bun run dev",
@@ -22,6 +29,10 @@
     "smoke:desktop-runtime": "bun run scripts/smoke/desktop-runtime-smoke.ts",
     "smoke:cli-runtime": "bun run scripts/smoke/cli-runtime-smoke.ts",
     "smoke:release": "bun run smoke:desktop-runtime && bun run smoke:cli-runtime",
-    "typecheck": "bunx tsc -p packages/shared/tsconfig.json --noEmit && bunx tsc -p packages/client/tsconfig.json --noEmit && cd apps/web && bun run typecheck && cd ../daemon && bun run typecheck && cd ../cli && bun run typecheck && cd ../desktop && bun run typecheck"
+    "typecheck": "bunx tsc -p packages/shared/tsconfig.json --noEmit && bunx tsc -p packages/client/tsconfig.json --noEmit && cd apps/web && bun run typecheck && cd ../daemon && bun run typecheck && cd ../cli && bun run typecheck && cd ../desktop && bun run typecheck",
+    "test": "cd packages/shared && bun test && cd ../client && bun test && cd ../../apps/web && bun test && cd ../daemon && bun run test && cd ../cli && bun test && cd ../desktop && bun test",
+    "test:unit": "bun run test",
+    "test:e2e": "cd apps/web && bun run test:e2e",
+    "coverage": "bun test --coverage packages/shared/src packages/client/src apps/web/src && cd apps/daemon && bun run test --coverage"
   }
 }

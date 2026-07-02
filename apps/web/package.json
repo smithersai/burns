@@ -8,13 +8,21 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "bun test src",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@base-ui/react": "^1.2.0",
     "@burns/client": "workspace:*",
     "@burns/shared": "workspace:*",
     "@fontsource-variable/geist": "^5.2.8",
+    "@smithers-orchestrator/gateway-client": "workspace:*",
+    "@smithers-orchestrator/gateway-react": "workspace:*",
+    "@tanstack/db": "0.6.13",
+    "@tanstack/electric-db-collection": "0.3.11",
+    "@tanstack/query-db-collection": "1.0.45",
+    "@tanstack/react-db": "0.1.91",
     "@tanstack/react-query": "^5.90.5",
     "ai": "^6.0.116",
     "class-variance-authority": "^0.7.1",
@@ -33,6 +41,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.61.1",
     "@tailwindcss/vite": "^4.1.17",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.7",

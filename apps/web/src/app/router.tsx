@@ -14,6 +14,7 @@ import { WorkflowsPage } from "@/app/routes/workflows/page"
 import { WorkspaceOverviewPage } from "@/app/routes/workspace/overview/page"
 import { WorkspaceRunDetailPage } from "@/app/routes/workspace/runs/detail/page"
 import { WorkspaceRunsPage } from "@/app/routes/workspace/runs/page"
+import { WorkspaceSmithersPage } from "@/app/routes/workspace/smithers/page"
 import { WorkspaceSettingsPage } from "@/app/routes/workspace/settings/page"
 
 export const router = createBrowserRouter([
@@ -64,6 +65,10 @@ export const router = createBrowserRouter([
           {
             path: "runs/:runId",
             element: <WorkspaceRunDetailPage />,
+          },
+          {
+            path: "smithers",
+            element: <WorkspaceSmithersPage />,
           },
           {
             path: "settings",

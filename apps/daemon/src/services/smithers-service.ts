@@ -4,8 +4,12 @@ import type { CancelRunInput, ResumeRunInput, Run, StartRunInput } from "@burns/
 
 import { listApprovalRowsByWorkspace } from "@/db/repositories/approval-repository"
 import {
+  callSmithersGatewayRpc,
   cancelSmithersRun,
   createSmithersRun,
+  getSmithersGatewayNodeDiff,
+  getSmithersGatewayNodeOutput,
+  getSmithersGatewayRunTree,
   getSmithersRun,
   listSmithersRuns,
   resumeSmithersRun,
@@ -16,13 +20,44 @@ import { ensureWorkspaceSmithersLayout } from "@/services/workspace-layout"
 import {
   findWorkflowEntryByFilePath,
   repairLegacyDefaultWorkflowTemplate,
-  resolveWorkflowEntryFilePath,
 } from "@/services/workflow-service"
 import { getWorkspace } from "@/services/workspace-service"
+import { buildSmithersAuthHeaders } from "@/services/smithers-runtime-config-service"
 import { getSettings } from "@/services/settings-service"
 import { HttpError } from "@/utils/http-error"
 
 const EPOCH_ISO_TIMESTAMP = "1970-01-01T00:00:00.000Z"
+const ALLOWED_GATEWAY_RPC_METHODS = new Set([
+  "launchRun",
+  "resumeRun",
+  "cancelRun",
+  "hijackRun",
+  "rewindRun",
+  "submitApproval",
+  "submitSignal",
+  "getRun",
+  "listRuns",
+  "getSchemaSignature",
+  "listWorkflows",
+  "listApprovals",
+  "listDocs",
+  "getNodeOutput",
+  "getNodeDiff",
+  "streamRunEvents",
+  "streamDevTools",
+  "cronList",
+  "cronCreate",
+  "cronDelete",
+  "cronRun",
+  "listAccounts",
+  "listMemoryFacts",
+  "listPrompts",
+  "listScores",
+  "listTickets",
+  "createTicket",
+  "updateTicket",
+  "deleteTicket",
+])
 
 function asObject(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -84,6 +119,34 @@ function normalizeStatus(value: unknown): Run["status"] {
   }
 
   if (
+    status === "waiting-event" ||
+    status === "wait-event" ||
+    status === "awaiting-event" ||
+    status === "event-wait" ||
+    status === "waiting-for-event"
+  ) {
+    return "waiting-event"
+  }
+
+  if (
+    status === "waiting-timer" ||
+    status === "wait-timer" ||
+    status === "awaiting-timer" ||
+    status === "timer-wait" ||
+    status === "sleeping"
+  ) {
+    return "waiting-timer"
+  }
+
+  if (status === "recovering" || status === "recovery" || status === "retrying") {
+    return "recovering"
+  }
+
+  if (status === "continued" || status === "continuing" || status === "resumed") {
+    return "continued"
+  }
+
+  if (
     status === "finished" ||
     status === "completed" ||
     status === "success" ||
@@ -124,11 +187,15 @@ function mapSummary(value: unknown): Run["summary"] {
       asNumber(source?.inProgress) ??
       asNumber(source?.running) ??
       asNumber(source?.active) ??
+      asNumber(source?.recovering) ??
       0,
     pending:
       asNumber(source?.pending) ??
       asNumber(source?.queued) ??
       asNumber(source?.waiting) ??
+      asNumber(source?.["waiting-approval"]) ??
+      asNumber(source?.["waiting-event"]) ??
+      asNumber(source?.["waiting-timer"]) ??
       0,
   }
 }
@@ -177,6 +244,8 @@ function mapSmithersRun(workspaceId: string, payload: unknown): Run {
   const workflowPathId = resolvedWorkflowFromPath?.id ?? (workflowPath ? path.basename(path.dirname(workflowPath)) : null)
 
   const workflowId =
+    asString(run?.workflowKey) ??
+    asString(run?.workflow_key) ??
     asString(run?.workflowId) ??
     asString(run?.workflow_id) ??
     asString(workflow?.id) ??
@@ -188,6 +257,8 @@ function mapSmithersRun(workspaceId: string, payload: unknown): Run {
 
   const workflowName =
     asString(run?.workflowName) ??
+    asString(run?.workflowKey) ??
+    asString(run?.workflow_key) ??
     resolvedWorkflowFromPath?.name ??
     asString(workflow?.name) ??
     workflowPathId ??
@@ -207,6 +278,8 @@ function mapSmithersRun(workspaceId: string, payload: unknown): Run {
     asString(run?.status) ??
     asString(run?.stateKey) ??
     asString(run?.runState) ??
+    asString(asObject(run?.runState)?.status) ??
+    asString(asObject(run?.runState)?.key) ??
     asString(state?.key) ??
     asString(state?.status)
 
@@ -256,64 +329,14 @@ function assertWorkspace(workspaceId: string) {
   return workspace
 }
 
-function resolveManagedWorkflowPathFallback(workspacePath: string, workflowId: string) {
-  return path.join(workspacePath, ".smithers", "workflows", workflowId, "workflow.tsx")
-}
-
-function resolveWorkflowPath(
-  workspaceId: string,
-  workspacePath: string,
-  workflowId: string,
-  options: { allowManagedFallback?: boolean } = {}
-) {
-  try {
-    return resolveWorkflowEntryFilePath(workspaceId, workflowId)
-  } catch (error) {
-    if (options.allowManagedFallback && error instanceof HttpError && error.status === 404) {
-      return resolveManagedWorkflowPathFallback(workspacePath, workflowId)
-    }
-
-    throw error
-  }
-}
-
-function resolveWorkflowPathFromRun(
-  workspaceId: string,
-  workspacePath: string,
-  run: unknown,
-  options: { allowManagedFallback?: boolean } = {}
-) {
-  const runObject = asObject(run)
-  const workflow = asObject(runObject?.workflow)
-  const workflowRef = asObject(runObject?.workflowRef)
-
-  const directWorkflowPath =
-    asString(runObject?.workflowPath) ??
-    asString(runObject?.workflow_path)
-
-  if (directWorkflowPath) {
-    return directWorkflowPath
-  }
-
-  const workflowId =
-    asString(runObject?.workflowId) ??
-    asString(runObject?.workflow_id) ??
-    asString(workflow?.id) ??
-    asString(workflowRef?.id)
-
-  if (!workflowId) {
-    return null
-  }
-
-  return resolveWorkflowPath(workspaceId, workspacePath, workflowId, options)
-}
-
 function getWorkflowIdFromRun(run: unknown) {
   const runObject = asObject(run)
   const workflow = asObject(runObject?.workflow)
   const workflowRef = asObject(runObject?.workflowRef)
 
   return (
+    asString(runObject?.workflowKey) ??
+    asString(runObject?.workflow_key) ??
     asString(runObject?.workflowId) ??
     asString(runObject?.workflow_id) ??
     asString(workflow?.id) ??
@@ -346,19 +369,13 @@ export async function startRun(workspaceId: string, input: StartRunInput) {
   ensureWorkspaceSmithersLayout(workspace.path)
   const baseUrl = await ensureWorkspaceSmithersBaseUrl(workspace)
   repairLegacyDefaultWorkflowTemplate(workspaceId, input.workflowId)
-  const workflowPath = resolveWorkflowPath(workspaceId, workspace.path, input.workflowId, {
-    allowManagedFallback: workspace.runtimeMode !== "self-managed",
-  })
 
   const payload = await createSmithersRun(baseUrl, {
-    workflowPath,
+    workflow: input.workflowId,
     input: input.input ?? {},
-    config: {
+    options: {
       maxConcurrency: settings.maxConcurrency,
-    },
-    metadata: {
-      workspaceId,
-      workflowId: input.workflowId,
+      allowNetwork: settings.allowNetwork,
     },
   })
 
@@ -367,7 +384,7 @@ export async function startRun(workspaceId: string, input: StartRunInput) {
 
 export async function resumeRun(workspaceId: string, runId: string, input: ResumeRunInput) {
   const workspace = assertWorkspace(workspaceId)
-  const settings = getSettings()
+  void input
   ensureWorkspaceSmithersLayout(workspace.path)
   const baseUrl = await ensureWorkspaceSmithersBaseUrl(workspace)
   const existingRunPayload = await getSmithersRun(baseUrl, runId)
@@ -377,19 +394,9 @@ export async function resumeRun(workspaceId: string, runId: string, input: Resum
     repairLegacyDefaultWorkflowTemplate(workspaceId, workflowId)
   }
 
-  const resolvedWorkflowPath = resolveWorkflowPathFromRun(workspaceId, workspace.path, unwrappedRun, {
-    allowManagedFallback: workspace.runtimeMode !== "self-managed",
-  })
-
-  if (!resolvedWorkflowPath) {
-    throw new HttpError(422, `Unable to resolve workflowPath for run: ${runId}`)
-  }
-
   const payload = await resumeSmithersRun(baseUrl, runId, {
-    workflowPath: resolvedWorkflowPath,
-    input: input.input ?? {},
-    config: {
-      maxConcurrency: settings.maxConcurrency,
+    options: {
+      force: true,
     },
   })
 
@@ -415,4 +422,74 @@ export async function connectRunEventStream(
   const workspace = assertWorkspace(workspaceId)
   const baseUrl = await ensureWorkspaceSmithersBaseUrl(workspace)
   return await streamSmithersRunEvents(baseUrl, runId, afterSeq, signal)
+}
+
+export async function getSmithersMetrics(workspaceId: string) {
+  const workspace = assertWorkspace(workspaceId)
+  const baseUrl = await ensureWorkspaceSmithersBaseUrl(workspace)
+  const headers = new Headers({
+    accept: "text/plain",
+  })
+
+  for (const [key, value] of Object.entries(buildSmithersAuthHeaders())) {
+    if (typeof value === "string") {
+      headers.set(key, value)
+    }
+  }
+
+  const response = await fetch(new URL("/metrics", baseUrl), {
+    headers,
+  })
+
+  if (!response.ok) {
+    throw new HttpError(response.status, `Smithers metrics request failed with HTTP ${response.status}`)
+  }
+
+  return await response.text()
+}
+
+export async function proxySmithersGatewayRpc(
+  workspaceId: string,
+  method: string,
+  params: unknown = {}
+) {
+  if (!ALLOWED_GATEWAY_RPC_METHODS.has(method)) {
+    throw new HttpError(400, `Unsupported Smithers Gateway RPC method: ${method}`)
+  }
+
+  const workspace = assertWorkspace(workspaceId)
+  const baseUrl = await ensureWorkspaceSmithersBaseUrl(workspace)
+  return await callSmithersGatewayRpc(baseUrl, method, params)
+}
+
+export async function getSmithersRunTree(
+  workspaceId: string,
+  runId: string,
+  frameNo?: number
+) {
+  const workspace = assertWorkspace(workspaceId)
+  const baseUrl = await ensureWorkspaceSmithersBaseUrl(workspace)
+  return await getSmithersGatewayRunTree(baseUrl, runId, frameNo)
+}
+
+export async function getSmithersNodeOutput(
+  workspaceId: string,
+  runId: string,
+  nodeId: string,
+  iteration?: number
+) {
+  const workspace = assertWorkspace(workspaceId)
+  const baseUrl = await ensureWorkspaceSmithersBaseUrl(workspace)
+  return await getSmithersGatewayNodeOutput(baseUrl, runId, nodeId, iteration)
+}
+
+export async function getSmithersNodeDiff(
+  workspaceId: string,
+  runId: string,
+  nodeId: string,
+  iteration?: number
+) {
+  const workspace = assertWorkspace(workspaceId)
+  const baseUrl = await ensureWorkspaceSmithersBaseUrl(workspace)
+  return await getSmithersGatewayNodeDiff(baseUrl, runId, nodeId, iteration)
 }

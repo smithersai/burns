@@ -1,5 +1,6 @@
 import { Navigate, Outlet } from "react-router-dom"
 
+import { WorkspaceGatewayProvider } from "@/features/gateway/context/workspace-gateway-context"
 import { useActiveWorkspace } from "@/features/workspaces/hooks/use-active-workspace"
 
 export function WorkspaceLayout() {
@@ -13,5 +14,13 @@ export function WorkspaceLayout() {
     return <Navigate to={`/w/${workspaces[0].id}/overview`} replace />
   }
 
-  return <Outlet />
+  if (!workspace) {
+    return <div className="p-6 text-sm text-muted-foreground">Workspace not found.</div>
+  }
+
+  return (
+    <WorkspaceGatewayProvider workspaceId={workspace.id}>
+      <Outlet />
+    </WorkspaceGatewayProvider>
+  )
 }

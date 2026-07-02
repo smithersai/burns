@@ -107,7 +107,7 @@ describe("approval routes", () => {
       decidedBy: "lewi",
       note: "Needs additional verification",
     })
-    expect(capturedUrls.some((url) => url.includes("/v1/runs/run-1/nodes/deploy/deny"))).toBe(
+    expect(capturedUrls.some((url) => url.endsWith("/v1/rpc/submitApproval"))).toBe(
       true
     )
   })
@@ -121,11 +121,11 @@ describe("approval routes", () => {
       const url = String(input)
       capturedUrls.push(url)
 
-      if (url.includes("/v1/runs/run-1/nodes/deploy/approve")) {
+      if (url.endsWith("/v1/rpc/submitApproval")) {
         return Response.json({ ok: true })
       }
 
-      if (url.endsWith("/v1/runs/run-1")) {
+      if (url.endsWith("/v1/rpc/getRun")) {
         return Response.json({
           run: {
             id: "run-1",
@@ -143,7 +143,7 @@ describe("approval routes", () => {
         })
       }
 
-      if (url.endsWith("/v1/runs/run-1/resume")) {
+      if (url.endsWith("/v1/rpc/resumeRun")) {
         return Response.json({
           run: {
             id: "run-1",
@@ -186,9 +186,9 @@ describe("approval routes", () => {
       decidedBy: "lewi",
       note: "Ship it",
     })
-    expect(capturedUrls.some((url) => url.includes("/v1/runs/run-1/nodes/deploy/approve"))).toBe(
+    expect(capturedUrls.some((url) => url.endsWith("/v1/rpc/submitApproval"))).toBe(
       true
     )
-    expect(capturedUrls.some((url) => url.endsWith("/v1/runs/run-1/resume"))).toBe(true)
+    expect(capturedUrls.some((url) => url.endsWith("/v1/rpc/resumeRun"))).toBe(true)
   })
 })

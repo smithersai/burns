@@ -3,9 +3,13 @@ import { z } from "zod"
 export const runStatusSchema = z.enum([
   "running",
   "waiting-approval",
+  "waiting-event",
+  "waiting-timer",
+  "recovering",
   "finished",
   "failed",
   "cancelled",
+  "continued",
 ])
 
 export const runSummarySchema = z.object({

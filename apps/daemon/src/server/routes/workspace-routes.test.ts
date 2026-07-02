@@ -128,6 +128,185 @@ describe("workspace routes", () => {
     expect(actionResponse.status).toBe(404)
   })
 
+  it("proxies allowed Smithers Gateway RPC calls through workspace auth context", async () => {
+    const app = createApp()
+    const workspaceId = seedWorkspace({
+      runtimeMode: "self-managed",
+      smithersBaseUrl: "http://127.0.0.1:8123",
+    })
+    const capturedRequests: Array<{ url: string; body: unknown }> = []
+
+    globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+      const url = String(input)
+      capturedRequests.push({
+        url,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      })
+
+      return Response.json({
+        ok: true,
+        payload: [
+          {
+            path: "ticket-1",
+            kind: "ticket",
+            content: "Ship gateway proxy",
+            updatedAtMs: 1783000000000,
+          },
+        ],
+      })
+    }) as typeof fetch
+
+    const response = await app.fetch(
+      new Request(`http://localhost:7332/api/workspaces/${workspaceId}/gateway/rpc/listTickets`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          params: {
+            kind: "ticket",
+          },
+        }),
+      })
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject([
+      {
+        path: "ticket-1",
+        kind: "ticket",
+      },
+    ])
+    expect(capturedRequests).toEqual([
+      {
+        url: "http://127.0.0.1:8123/v1/rpc/listTickets",
+        body: {
+          kind: "ticket",
+        },
+      },
+    ])
+  })
+
+  it("proxies latest Smithers Gateway API run tree and node artifact reads", async () => {
+    const app = createApp()
+    const workspaceId = seedWorkspace({
+      runtimeMode: "self-managed",
+      smithersBaseUrl: "http://127.0.0.1:8123",
+    })
+    const capturedUrls: string[] = []
+
+    globalThis.fetch = (async (input: unknown) => {
+      const url = String(input)
+      capturedUrls.push(url)
+
+      if (url.endsWith("/v1/api/runs/run-1/tree?frameNo=4")) {
+        return Response.json({
+          ok: true,
+          data: {
+            root: {
+              id: 0,
+              name: "Release workflow",
+              type: "workflow",
+              children: [
+                {
+                  id: 1,
+                  name: "Plan",
+                  type: "task",
+                  task: {
+                    nodeId: "plan",
+                    kind: "agent",
+                    iteration: 2,
+                  },
+                },
+              ],
+            },
+            runState: {
+              state: "running",
+            },
+          },
+        })
+      }
+
+      if (url.endsWith("/v1/api/nodes/run-1/plan/output?iteration=2")) {
+        return Response.json({ ok: true, data: { text: "planned release" } })
+      }
+
+      if (url.endsWith("/v1/api/nodes/run-1/plan/diff?iteration=2")) {
+        return Response.json({ ok: true, data: { files: [{ path: "README.md" }] } })
+      }
+
+      return Response.json({ error: `Unhandled ${url}` }, { status: 404 })
+    }) as typeof fetch
+
+    const treeResponse = await app.fetch(
+      new Request(
+        `http://localhost:7332/api/workspaces/${workspaceId}/gateway/runs/run-1/tree?frameNo=4`,
+        { method: "GET" }
+      )
+    )
+    expect(treeResponse.status).toBe(200)
+    expect(await treeResponse.json()).toMatchObject([
+      {
+        key: "0",
+        id: "0",
+        name: "Release workflow",
+        kind: "workflow",
+        status: "running",
+        childIds: ["1"],
+      },
+      {
+        key: "1",
+        id: "plan",
+        name: "plan",
+        kind: "agent",
+        iteration: 2,
+        parentId: "0",
+      },
+    ])
+
+    const outputResponse = await app.fetch(
+      new Request(
+        `http://localhost:7332/api/workspaces/${workspaceId}/gateway/runs/run-1/nodes/plan/output?iteration=2`,
+        { method: "GET" }
+      )
+    )
+    expect(outputResponse.status).toBe(200)
+    expect(await outputResponse.json()).toEqual({ text: "planned release" })
+
+    const diffResponse = await app.fetch(
+      new Request(
+        `http://localhost:7332/api/workspaces/${workspaceId}/gateway/runs/run-1/nodes/plan/diff?iteration=2`,
+        { method: "GET" }
+      )
+    )
+    expect(diffResponse.status).toBe(200)
+    expect(await diffResponse.json()).toEqual({ files: [{ path: "README.md" }] })
+    expect(capturedUrls).toEqual([
+      "http://127.0.0.1:8123/v1/api/runs/run-1/tree?frameNo=4",
+      "http://127.0.0.1:8123/v1/api/nodes/run-1/plan/output?iteration=2",
+      "http://127.0.0.1:8123/v1/api/nodes/run-1/plan/diff?iteration=2",
+    ])
+  })
+
+  it("rejects unsupported Smithers Gateway RPC proxy methods", async () => {
+    const app = createApp()
+    const workspaceId = seedWorkspace({
+      runtimeMode: "self-managed",
+      smithersBaseUrl: "http://127.0.0.1:8123",
+    })
+
+    const response = await app.fetch(
+      new Request(`http://localhost:7332/api/workspaces/${workspaceId}/gateway/rpc/deleteEverything`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ params: {} }),
+      })
+    )
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({
+      error: "Unsupported Smithers Gateway RPC method: deleteEverything",
+    })
+  })
+
   it("opens a workspace folder path on localhost requests", async () => {
     const workspaceId = seedWorkspace()
     const workspacePath = resolveTestWorkspacePath(workspaceId)

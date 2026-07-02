@@ -9,6 +9,7 @@
 ## How To Develop Burns
 
 - [Repository Guide](./repository-guide.md)
+- [Temporary Smithers Local Link](./smithers-local-link.md)
 - [Desktop Runtime Package Notes](../apps/desktop/README.md)
 - [CLI Runtime Package Notes](../apps/cli/README.md)
 - [Web App Package Notes](../apps/web/README.md)

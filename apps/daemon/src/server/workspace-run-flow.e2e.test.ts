@@ -84,6 +84,7 @@ describe("workspace run flow (e2e)", () => {
           sourceType: "create",
           targetFolder: workspaceName,
           runtimeMode: "burns-managed",
+          workflowTemplateIds: ["issue-to-pr"],
         }),
       })
     )
@@ -124,7 +125,7 @@ describe("workspace run flow (e2e)", () => {
         ])
       }
 
-      if (url.endsWith("/v1/runs") && method === "POST") {
+      if (url.endsWith("/v1/rpc/launchRun") && method === "POST") {
         return Response.json({
           run: {
             id: runId,
@@ -141,7 +142,7 @@ describe("workspace run flow (e2e)", () => {
         })
       }
 
-      if (url.includes(`/v1/runs/${runId}`) && method === "GET") {
+      if (url.endsWith("/v1/rpc/getRun") && method === "POST") {
         return Response.json({
           run: {
             id: runId,
@@ -159,9 +160,26 @@ describe("workspace run flow (e2e)", () => {
         })
       }
 
-      if (url.includes(`/v1/runs/${runId}/nodes/${approvalNodeId}/approve`) && method === "POST") {
+      if (url.endsWith("/v1/rpc/submitApproval") && method === "POST") {
         capturedApproveUrls.push(url)
         return Response.json({ ok: true })
+      }
+
+      if (url.endsWith("/v1/rpc/resumeRun") && method === "POST") {
+        return Response.json({
+          run: {
+            id: runId,
+            workflowId,
+            workflowName: workflowId,
+            status: "running",
+            startedAt: "2026-03-11T23:00:00.000Z",
+            summary: {
+              finished: 0,
+              inProgress: 1,
+              pending: 0,
+            },
+          },
+        })
       }
 
       return new Response(null, { status: 404 })

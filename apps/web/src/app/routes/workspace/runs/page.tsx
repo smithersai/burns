@@ -29,6 +29,10 @@ const runFilterOptions: Array<{ value: RunFilter; label: string }> = [
   { value: "all", label: "All" },
   { value: "running", label: "Running" },
   { value: "waiting-approval", label: "Waiting approval" },
+  { value: "waiting-event", label: "Waiting event" },
+  { value: "waiting-timer", label: "Waiting timer" },
+  { value: "recovering", label: "Recovering" },
+  { value: "continued", label: "Continued" },
   { value: "finished", label: "Finished" },
   { value: "failed", label: "Failed" },
   { value: "cancelled", label: "Cancelled" },
@@ -39,7 +43,7 @@ function getStatusBadgeVariant(status: RunStatus) {
     return "destructive"
   }
 
-  if (status === "waiting-approval") {
+  if (status.startsWith("waiting-") || status === "recovering" || status === "continued") {
     return "outline"
   }
 
@@ -122,7 +126,7 @@ export function WorkspaceRunsPage() {
 
   const runCountsByStatus = {
     running: runs.filter((run) => run.status === "running").length,
-    waitingApproval: runs.filter((run) => run.status === "waiting-approval").length,
+    waiting: runs.filter((run) => run.status.startsWith("waiting-")).length,
     finished: runs.filter((run) => run.status === "finished").length,
     failed: runs.filter((run) => run.status === "failed").length,
   }
@@ -166,8 +170,8 @@ export function WorkspaceRunsPage() {
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Waiting approval</CardTitle>
-              <CardDescription>{runCountsByStatus.waitingApproval}</CardDescription>
+              <CardTitle>Waiting</CardTitle>
+              <CardDescription>{runCountsByStatus.waiting}</CardDescription>
             </CardHeader>
           </Card>
           <Card>

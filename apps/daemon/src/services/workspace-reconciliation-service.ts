@@ -13,9 +13,20 @@ export type MissingWorkspacePruneSummary = {
   failedWorkspaces: number
 }
 
-export async function pruneMissingWorkspaces(): Promise<MissingWorkspacePruneSummary> {
-  const workspaces = listWorkspaces()
-  const missingWorkspaces = workspaces.filter((workspace) => !existsSync(workspace.path))
+type WorkspaceReconciliationOptions = {
+  listRegisteredWorkspaces?: typeof listWorkspaces
+  pathExists?: typeof existsSync
+  deleteRegisteredWorkspace?: typeof deleteWorkspace
+}
+
+export async function pruneMissingWorkspaces(
+  options: WorkspaceReconciliationOptions = {}
+): Promise<MissingWorkspacePruneSummary> {
+  const listRegisteredWorkspaces = options.listRegisteredWorkspaces ?? listWorkspaces
+  const pathExists = options.pathExists ?? existsSync
+  const deleteRegisteredWorkspace = options.deleteRegisteredWorkspace ?? deleteWorkspace
+  const workspaces = listRegisteredWorkspaces()
+  const missingWorkspaces = workspaces.filter((workspace) => !pathExists(workspace.path))
 
   if (missingWorkspaces.length === 0) {
     return {
@@ -39,7 +50,7 @@ export async function pruneMissingWorkspaces(): Promise<MissingWorkspacePruneSum
         "Removing missing workspace from Burns registry"
       )
 
-      await deleteWorkspace(workspace.id, { mode: "unlink" })
+      await deleteRegisteredWorkspace(workspace.id, { mode: "unlink" })
       removedWorkspaces += 1
     } catch (error) {
       failedWorkspaces += 1
@@ -62,9 +73,13 @@ export async function pruneMissingWorkspaces(): Promise<MissingWorkspacePruneSum
   }
 }
 
-export function startMissingWorkspaceMonitor(intervalMs = DEFAULT_MISSING_WORKSPACE_MONITOR_INTERVAL_MS) {
+export function startMissingWorkspaceMonitor(
+  intervalMs = DEFAULT_MISSING_WORKSPACE_MONITOR_INTERVAL_MS,
+  options: { prune?: typeof pruneMissingWorkspaces } = {}
+) {
+  const prune = options.prune ?? pruneMissingWorkspaces
   const runPrune = () => {
-    void pruneMissingWorkspaces().catch((error) => {
+    void prune().catch((error) => {
       logger.error(
         {
           event: "workspace.reconciliation.monitor_tick_failed",

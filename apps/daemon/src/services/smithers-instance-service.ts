@@ -188,7 +188,7 @@ async function waitForHealthy(baseUrl: string, timeoutMs = 12_000) {
 
   while (Date.now() < deadlineMs) {
     try {
-      const response = await fetch(`${baseUrl}/v1/runs?limit=1`)
+      const response = await fetch(`${baseUrl}/health`)
       if (response.ok) {
         return
       }
@@ -212,7 +212,7 @@ async function probeSmithersHeartbeat(baseUrl: string, timeoutMs = HEARTBEAT_PRO
   timeout.unref()
 
   try {
-    const response = await fetch(`${baseUrl}/v1/runs?limit=1`, {
+    const response = await fetch(`${baseUrl}/health`, {
       signal: abortController.signal,
     })
 

@@ -7,7 +7,7 @@
     "burns": "./src/bin.ts"
   },
   "engines": {
-    "bun": ">=1.2.0"
+    "bun": ">=1.3.0"
   },
   "files": [
     "src",
@@ -21,6 +21,7 @@
     "test": "bun test"
   },
   "devDependencies": {
+    "@types/node": "^26.1.0",
     "bun-types": "latest",
     "typescript": "~5.9.3"
   }

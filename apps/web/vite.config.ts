@@ -13,6 +13,15 @@ export default defineConfig({
     emptyOutDir: true,
   },
   resolve: {
+    dedupe: [
+      '@smithers-orchestrator/gateway-client',
+      '@smithers-orchestrator/gateway-react',
+      '@tanstack/db',
+      '@tanstack/electric-db-collection',
+      '@tanstack/query-db-collection',
+      '@tanstack/react-db',
+      '@tanstack/react-query',
+    ],
     alias: {
       '@': path.resolve(__dirname, './src'),
     },

@@ -109,11 +109,11 @@ describe("approval service", () => {
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined
       capturedRequests.push({ url, body })
 
-      if (url.includes("/v1/runs/run-9/nodes/deploy/approve")) {
+      if (url.endsWith("/v1/rpc/submitApproval")) {
         return Response.json({ ok: true })
       }
 
-      if (url.endsWith("/v1/runs/run-9")) {
+      if (url.endsWith("/v1/rpc/getRun")) {
         return Response.json({
           run: {
             id: "run-9",
@@ -131,7 +131,7 @@ describe("approval service", () => {
         })
       }
 
-      if (url.endsWith("/v1/runs/run-9/resume")) {
+      if (url.endsWith("/v1/rpc/resumeRun")) {
         return Response.json({
           run: {
             id: "run-9",
@@ -162,8 +162,8 @@ describe("approval service", () => {
       },
     })
 
-    expect(capturedRequests.some((request) => request.url.includes("/v1/runs/run-9/nodes/deploy/approve"))).toBe(true)
-    expect(capturedRequests.some((request) => request.url.endsWith("/v1/runs/run-9/resume"))).toBe(
+    expect(capturedRequests.some((request) => request.url.endsWith("/v1/rpc/submitApproval"))).toBe(true)
+    expect(capturedRequests.some((request) => request.url.endsWith("/v1/rpc/resumeRun"))).toBe(
       true
     )
     expect(decided).toMatchObject({

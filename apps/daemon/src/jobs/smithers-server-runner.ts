@@ -1,9 +1,22 @@
-import { mkdirSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 
-import { Database } from "bun:sqlite"
-import { drizzle } from "drizzle-orm/bun-sqlite"
-import { startServer } from "smithers-orchestrator/server"
+import React from "react"
+import { createSmithers, mdxPlugin } from "smithers-orchestrator"
+import { Gateway } from "smithers-orchestrator/server"
+
+type GatewayConstructorOptions = ConstructorParameters<typeof Gateway>[0] & {
+  identity?: {
+    backend?: string
+    version?: string
+  }
+}
+
+type GatewayRegisterOptions = Parameters<Gateway["register"]>[2] & {
+  entryFile?: string
+  system?: boolean
+}
 
 function requireEnv(name: string) {
   const value = process.env[name]
@@ -66,23 +79,134 @@ const allowNetwork = parseBoolean(process.env.BURNS_SMITHERS_ALLOW_NETWORK)
 const maxBodyBytes = parsePositiveInt(process.env.BURNS_SMITHERS_MAX_BODY_BYTES, 1_048_576)
 const rootDirPolicy = process.env.BURNS_SMITHERS_ROOT_DIR_POLICY?.trim() || "workspace-root"
 const daemonPid = parseOptionalPid(process.env.BURNS_DAEMON_PID)
+const workflowRoot = path.join(workspacePath, ".smithers", "workflows")
+const uiRoot = path.join(workspacePath, ".smithers", "ui")
 
 mkdirSync(path.dirname(dbPath), { recursive: true })
 
-const sqlite = new Database(dbPath, { create: true })
-sqlite.exec("PRAGMA journal_mode = WAL")
-sqlite.exec("PRAGMA busy_timeout = 5000")
-sqlite.exec("PRAGMA foreign_keys = ON")
+type WorkflowEntry = {
+  id: string
+  entryFile: string
+  system?: boolean
+}
 
-const db = drizzle(sqlite)
+function isWorkflowSourceFile(fileName: string) {
+  return fileName.endsWith(".tsx") || fileName.endsWith(".ts")
+}
 
-const server = startServer({
-  port,
-  db,
-  rootDir: rootDirPolicy === "workspace-root" ? workspacePath : undefined,
-  allowNetwork,
+function stripWorkflowExtension(fileName: string) {
+  return fileName.replace(/\.(tsx|ts)$/i, "")
+}
+
+function discoverManagedWorkflows() {
+  if (!existsSync(workflowRoot)) {
+    return []
+  }
+
+  const entries: WorkflowEntry[] = []
+  const directoryEntries = readdirSync(workflowRoot, { withFileTypes: true }).sort((left, right) =>
+    left.name.localeCompare(right.name)
+  )
+
+  for (const directoryEntry of directoryEntries) {
+    const entryPath = path.join(workflowRoot, directoryEntry.name)
+
+    if (directoryEntry.isDirectory()) {
+      for (const fileName of ["workflow.tsx", "workflow.ts"] as const) {
+        const entryFile = path.join(entryPath, fileName)
+        if (!existsSync(entryFile)) {
+          continue
+        }
+
+        entries.push({
+          id: directoryEntry.name,
+          entryFile,
+        })
+        break
+      }
+      continue
+    }
+
+    if (!directoryEntry.isFile() || !isWorkflowSourceFile(directoryEntry.name)) {
+      continue
+    }
+
+    entries.push({
+      id: stripWorkflowExtension(directoryEntry.name),
+      entryFile: entryPath,
+    })
+  }
+
+  return entries
+}
+
+async function loadWorkflow(entryFile: string) {
+  mdxPlugin()
+  const stats = statSync(entryFile)
+  const moduleUrl = `${pathToFileURL(entryFile).href}?mtime=${Math.floor(stats.mtimeMs)}`
+  const mod = await import(moduleUrl)
+  if (!mod.default) {
+    throw new Error(`Workflow must export default: ${entryFile}`)
+  }
+  return mod.default
+}
+
+process.chdir(workspacePath)
+process.env.SMITHERS_BACKEND = "sqlite"
+
+const gateway = new Gateway({
+  heartbeatMs: 15_000,
   maxBodyBytes,
-})
+  workspaceRoot: workspacePath,
+  identity: {
+    backend: "sqlite",
+    version: "local-linked",
+  },
+  ui: true,
+  operatorUi: { path: "/console" },
+} as GatewayConstructorOptions)
+
+const discoveredWorkflows = discoverManagedWorkflows()
+const registeredWorkflowIds: string[] = []
+
+for (const workflowEntry of discoveredWorkflows) {
+  try {
+    const workflow = await loadWorkflow(workflowEntry.entryFile)
+    const uiEntry = path.join(uiRoot, `${workflowEntry.id}.tsx`)
+    const registerOptions = {
+      entryFile: workflowEntry.entryFile,
+      system: workflowEntry.system,
+      ...(existsSync(uiEntry)
+        ? {
+            ui: {
+              entry: uiEntry,
+              title: workflow.readableName ?? workflowEntry.id,
+            },
+          }
+        : {}),
+    } as GatewayRegisterOptions
+
+    gateway.register(workflowEntry.id, workflow, registerOptions)
+    registeredWorkflowIds.push(workflowEntry.id)
+  } catch (error) {
+    console.warn(
+      `[smithers-runner:${workspaceId}] skipping workflow ${workflowEntry.id}: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    )
+  }
+}
+
+if (registeredWorkflowIds.length === 0) {
+  const fallbackApi = createSmithers({}, { dbPath })
+  gateway.register(
+    "workspace",
+    fallbackApi.smithers(() => React.createElement(fallbackApi.Workflow, { name: "workspace" }))
+  )
+  registeredWorkflowIds.push("workspace")
+}
+
+const server = await gateway.listen({ port, host: "127.0.0.1" })
 
 let shuttingDown = false
 let daemonMonitorInterval: ReturnType<typeof setInterval> | null = null
@@ -101,12 +225,6 @@ function closeAndExit(exitCode: number) {
   if (daemonMonitorInterval) {
     clearInterval(daemonMonitorInterval)
     daemonMonitorInterval = null
-  }
-
-  try {
-    sqlite.close()
-  } catch {
-    // Ignore sqlite close failures while exiting.
   }
 
   process.exit(exitCode)
@@ -157,7 +275,7 @@ process.on("unhandledRejection", (error) => {
 
 server.once("listening", () => {
   console.info(
-    `[smithers-runner:${workspaceId}] listening on http://127.0.0.1:${port} (rootDir=${workspacePath})`
+    `[smithers-runner:${workspaceId}] gateway listening on http://127.0.0.1:${port} (rootDir=${workspacePath}; db=${dbPath}; workflows=${registeredWorkflowIds.join(",")}; rootDirPolicy=${rootDirPolicy})`
   )
 })
 
