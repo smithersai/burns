@@ -20,7 +20,7 @@ import { HttpError } from "@/utils/http-error"
 import { slugify } from "@/utils/slugify"
 
 const workflowPromptScaffold = [
-  'import { ClaudeCodeAgent, CodexAgent, createSmithers, Ralph, Sequence } from "smithers-orchestrator"',
+  'import { ClaudeCodeAgent, CodexAgent, createSmithers, Ralph, Sequence } from "smthrs"',
   'import { z } from "zod"',
   "",
   "const { Workflow, Task, smithers, outputs } = createSmithers({",
@@ -133,7 +133,7 @@ const smithersGuideDigest = [
 
 const smithersSyntaxReference = [
   "Smithers syntax quick reference:",
-  "- Core setup: import { createSmithers, Sequence, Parallel, Branch, Ralph } from \"smithers-orchestrator\" and define schemas in createSmithers({...}).",
+  "- Core setup: import { createSmithers, Sequence, Parallel, Branch, Ralph } from \"smthrs\" and define schemas in createSmithers({...}).",
   "- Workflow skeleton: export default smithers((ctx) => (<Workflow name=\"...\">...</Workflow>)).",
   "- Agent setup: define reusable agents once (for example planner/reviewer/implementer) and then reference them from tasks.",
   "- Task contract: every <Task> must have a stable id and output wired as output={outputs.<schemaKey>}.",
@@ -207,7 +207,7 @@ const smithersCliAgentModelGuide = [
   "",
   "CLI agent examples:",
   "```ts",
-  "import { ClaudeCodeAgent, CodexAgent, KimiAgent } from \"smithers-orchestrator\"",
+  "import { ClaudeCodeAgent, CodexAgent, KimiAgent } from \"smthrs\"",
   "",
   "const claude = new ClaudeCodeAgent({",
   "  model: \"claude-opus-4-6\",",
@@ -331,7 +331,7 @@ function readWorkflowCandidateSource(filePath: string) {
 }
 
 function looksLikeSmithersWorkflowSource(filePath: string, source: string) {
-  if (!/from\s+["']smithers-orchestrator["']/.test(source)) {
+  if (!/from\s+["']smthrs["']/.test(source)) {
     return false
   }
 
@@ -610,8 +610,8 @@ function assertWorkflowSourceIsValid(source: string) {
     throw new HttpError(400, "Workflow source cannot be empty")
   }
 
-  if (!/from\s+["']smithers-orchestrator["']/.test(source)) {
-    throw new HttpError(400, "Workflow must import from smithers-orchestrator")
+  if (!/from\s+["']smthrs["']/.test(source)) {
+    throw new HttpError(400, "Workflow must import from smthrs")
   }
 
   if (!/createSmithers/.test(source)) {
@@ -685,7 +685,7 @@ export function buildWorkflowGenerationPrompt(params: {
     "Prefer a simple but production-leaning structure with clear plan/implement/validate style tasks when relevant.",
     "If the user asks for approval steps, use needsApproval on the relevant task.",
     "Do not use a bare global smithers symbol. Always define it from createSmithers(...).",
-    "Always import createSmithers from smithers-orchestrator and z from zod.",
+    "Always import createSmithers from smthrs and z from zod.",
     "Always define output schemas and reference outputs with output={outputs.<schemaKey>}.",
     "Define reusable agents and any shared prompt constants near the top of the file when agent-driven tasks are involved.",
     "Create any missing folders needed for the target file.",
@@ -732,7 +732,7 @@ export function buildWorkflowEditPrompt(params: {
     "The file must continue to contain a default export that defines a valid Smithers workflow in TypeScript/TSX.",
     "If the user asks for approval steps, use needsApproval on the relevant task.",
     "Do not use a bare global smithers symbol. Always define it from createSmithers(...).",
-    "Always import createSmithers from smithers-orchestrator and z from zod.",
+    "Always import createSmithers from smthrs and z from zod.",
     "Always define output schemas and reference outputs with output={outputs.<schemaKey>}.",
     "Keep reusable agents and shared prompt constants explicit instead of burying them inside task bodies.",
     buildBurnsWorkflowLayoutGuidance({
@@ -774,7 +774,7 @@ export function buildWorkflowRepairPrompt(params: {
     `Workflow folder id: ${params.workflowId}`,
     `Target relative file: ${params.relativeFilePath}`,
     `Workspace path: ${params.workspacePath}`,
-    "The file must import createSmithers from smithers-orchestrator and z from zod.",
+    "The file must import createSmithers from smthrs and z from zod.",
     "The file must define smithers via createSmithers(...) and default export smithers((ctx) => (...)).",
     "Every task output must use output={outputs.<schemaKey>}.",
     "If the workflow uses agents, define them explicitly and keep the prompts/schema contract coherent.",

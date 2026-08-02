@@ -27,7 +27,7 @@ function seedWorkspace(params: { runtimeMode?: "burns-managed" | "self-managed" 
   return workspaceId
 }
 
-const validWorkflowSource = `import { createSmithers, Sequence } from "smithers-orchestrator"
+const validWorkflowSource = `import { createSmithers, Sequence } from "smthrs"
 import { z } from "zod"
 
 const { Workflow, Task, smithers, outputs } = createSmithers({
@@ -45,7 +45,7 @@ export default smithers(() => (
 ))
 `
 
-const invalidLegacySource = `import { Sequence } from "smithers-orchestrator"
+const invalidLegacySource = `import { Sequence } from "smthrs"
 
 export default smithers(() => (
   <Workflow name="legacy">
@@ -54,7 +54,7 @@ export default smithers(() => (
 ))
 `
 
-const inferableLaunchFieldsSource = `import { createSmithers, Sequence } from "smithers-orchestrator"
+const inferableLaunchFieldsSource = `import { createSmithers, Sequence } from "smthrs"
 import { z } from "zod"
 
 const { Workflow, Task, smithers, outputs } = createSmithers({
@@ -76,7 +76,7 @@ export default smithers((ctx) => (
 ))
 `
 
-const inferableFromPreludeSource = `import { createSmithers, Sequence } from "smithers-orchestrator"
+const inferableFromPreludeSource = `import { createSmithers, Sequence } from "smthrs"
 import { z } from "zod"
 
 const { Workflow, Task, smithers, outputs } = createSmithers({
@@ -98,7 +98,7 @@ export default smithers((ctx) => {
 })
 `
 
-const inferableNullishChainSource = `import { createSmithers, Sequence } from "smithers-orchestrator"
+const inferableNullishChainSource = `import { createSmithers, Sequence } from "smthrs"
 import { z } from "zod"
 
 const { Workflow, Task, smithers, outputs } = createSmithers({
@@ -124,7 +124,7 @@ export default smithers((ctx) => {
 })
 `
 
-const directCtxInputSource = `import { createSmithers } from "smithers-orchestrator"
+const directCtxInputSource = `import { createSmithers } from "smthrs"
 import { z } from "zod"
 
 const { Workflow, Task, smithers, outputs } = createSmithers({

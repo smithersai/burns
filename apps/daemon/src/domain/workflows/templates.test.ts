@@ -9,7 +9,7 @@ function getTemplateSource(templateId: string) {
 describe("default workflow templates", () => {
   it("ships production-leaning seeded workflows with explicit agent setup", () => {
     for (const template of defaultWorkflowTemplates) {
-      expect(template.source).toContain('from "smithers-orchestrator"')
+      expect(template.source).toContain('from "smthrs"')
       expect(template.source).toContain("createSmithers")
       expect(template.source).toContain("ClaudeCodeAgent")
       expect(template.source).toContain("CodexAgent")

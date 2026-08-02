@@ -3,7 +3,7 @@ import path from "node:path"
 
 import { Database } from "bun:sqlite"
 import { drizzle } from "drizzle-orm/bun-sqlite"
-import { startServer } from "smithers-orchestrator/server"
+import { startServer } from "smthrs/server"
 
 function requireEnv(name: string) {
   const value = process.env[name]

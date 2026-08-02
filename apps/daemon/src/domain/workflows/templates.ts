@@ -1,7 +1,7 @@
 export const defaultWorkflowTemplates = [
   {
     id: "issue-to-pr",
-    source: `import { ClaudeCodeAgent, CodexAgent, createSmithers, Ralph, Sequence } from "smithers-orchestrator"
+    source: `import { ClaudeCodeAgent, CodexAgent, createSmithers, Ralph, Sequence } from "smthrs"
 import { z } from "zod"
 
 const { Workflow, Task, smithers, outputs } = createSmithers({
@@ -153,7 +153,7 @@ export default smithers((ctx) => {
   },
   {
     id: "pr-feedback",
-    source: `import { ClaudeCodeAgent, CodexAgent, createSmithers, Ralph, Sequence } from "smithers-orchestrator"
+    source: `import { ClaudeCodeAgent, CodexAgent, createSmithers, Ralph, Sequence } from "smthrs"
 import { z } from "zod"
 
 const { Workflow, Task, smithers, outputs } = createSmithers({
@@ -311,7 +311,7 @@ export default smithers((ctx) => {
   },
   {
     id: "approval-gate",
-    source: `import { ClaudeCodeAgent, CodexAgent, createSmithers, Sequence } from "smithers-orchestrator"
+    source: `import { ClaudeCodeAgent, CodexAgent, createSmithers, Sequence } from "smthrs"
 import { z } from "zod"
 
 const { Workflow, Task, smithers, outputs } = createSmithers({

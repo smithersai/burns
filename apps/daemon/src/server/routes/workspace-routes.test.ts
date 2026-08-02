@@ -193,7 +193,7 @@ describe("workspace routes", () => {
     initRepository(repoPath)
     writeFileSync(
       workflowPath,
-      'import { createSmithers } from "smithers-orchestrator"\nexport default createSmithers\n'
+      'import { createSmithers } from "smthrs"\nexport default createSmithers\n'
     )
     workspacePathsToDelete.add(repoPath)
 

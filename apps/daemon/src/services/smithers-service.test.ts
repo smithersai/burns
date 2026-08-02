@@ -141,7 +141,7 @@ describe("smithers service", () => {
     mkdirSync(workflowDirectoryPath, { recursive: true })
     writeFileSync(
       workflowPath,
-      `import { createSmithers } from "smithers-orchestrator"
+      `import { createSmithers } from "smthrs"
 import { z } from "zod"
 
 const { Workflow, Task, smithers, outputs } = createSmithers({
